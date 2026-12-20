@@ -161,13 +161,13 @@ The call set comes from a shallow run aligned to a genome of a different genus, 
 
 ## Data availability
 
-Raw sequence data are public in the NCBI Sequence Read Archive under run **SRR9698580** (experiment SRX6456820, BioSample SAMN12268376, BioProject PRJNA554465). Archived outputs (VCF and SnpEff annotation): `[repository and accession to be added]`.
+Raw sequence data are public in the NCBI Sequence Read Archive under run **SRR9698580** (experiment SRX6456820, BioSample SAMN12268376, BioProject PRJNA554465). Archived outputs (VCF and SnpEff annotation).
 
 ---
 
 ## Citation
 
-If you use this workflow, please cite the accompanying manuscript: `[authors, title, journal, year, DOI]` (to be added after publication). A Zenodo archive of this repository: `[DOI to be added]`.
+If you use this workflow, please cite the accompanying manuscript
 
 ---
 
@@ -179,4 +179,4 @@ Released under the [MIT Licence](LICENSE). Copyright (c) 2026 Preenon Bagchi.
 
 ## Contact
 
-Preenon Bagchi, `[institution and email to be added]`. Please open a GitHub issue for questions and bug reports.
+Preenon Bagchi, Jaipur Naitonal University (prithish.bagchi@gmail.com). Please open a GitHub issue for questions and bug reports.
