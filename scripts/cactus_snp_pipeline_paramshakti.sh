@@ -7,7 +7,7 @@
 #
 #   Case study : Echinomastus erectocentrus var. erectocentrus
 #                NCBI SRA run SRR9698580 (BioProject PRJNA554465)
-#   Reference  : Carnegiea gigantea (assembly Cgig_v2)
+#   Reference  : Carnegiea gigantea, GenBank GCA_029747015.1 (UA_SGP5p_2)
 #
 # Steps
 #    1  Project folders and software versions log
@@ -18,7 +18,7 @@
 #    6  Alignment (BWA-MEM), sorting, indexing, mapping statistics
 #    7  Duplicate removal (Picard MarkDuplicates)
 #    8  Variant calling (BCFtools mpileup + call -mv)
-#    9  Variant filtering (QUAL < 30 or DP < 10 flagged LOWQUAL) + PASS-only VCF
+#    9  Variant filtering (keep QUAL > 30, INFO/DP >= 5, INFO/MQ >= 30)
 #   10  Variant statistics and plots (bcftools stats, plot-vcfstats)
 #   11  SnpEff database build and annotation, annotation tables
 #   12  Summary tables for the manuscript (Ts/Tv, genotype classes, impact classes)
@@ -64,16 +64,19 @@ SNPEFF_MEM="${SNPEFF_MEM:-24g}"
 
 # Reference genome (as used in the manuscript; verify the accession and URL)
 SNPEFF_DB="Carnegiea_gigantea"
-REF_BASE_URL="${REF_BASE_URL:-https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/019/204/675/GCF_019204675.1_Cgig_v2}"
-REF_FASTA_URL="${REF_FASTA_URL:-$REF_BASE_URL/GCF_019204675.1_Cgig_v2_genomic.fna.gz}"
-REF_GFF_URL="${REF_GFF_URL:-$REF_BASE_URL/GCF_019204675.1_Cgig_v2_genomic.gff.gz}"
+REF_BASE_URL="${REF_BASE_URL:-https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/029/747/015/GCA_029747015.1_UA_SGP5p_2}"
+REF_FASTA_URL="${REF_FASTA_URL:-$REF_BASE_URL/GCA_029747015.1_UA_SGP5p_2_genomic.fna.gz}"
+# NOTE: NCBI provides no GFF for this GenBank assembly. Supply the gene annotation
+# (GFF3) yourself, e.g. from the authors' Dryad dataset, either by setting
+# REF_GFF_URL to a .gff.gz link or by placing Reference/Carnegiea_gigantea.gff in place.
+REF_GFF_URL="${REF_GFF_URL:-}"
 
-# Filtering thresholds (flagged as LOWQUAL when QUAL < MIN_QUAL or DP < MIN_DP)
+# Filtering (as in the published analysis): keep sites with
+# QUAL > MIN_QUAL, INFO/DP >= MIN_DP and INFO/MQ >= MIN_MQ; all others are removed.
 MIN_QUAL="${MIN_QUAL:-30}"
-MIN_DP="${MIN_DP:-10}"
+MIN_DP="${MIN_DP:-5}"
+MIN_MQ="${MIN_MQ:-30}"
 
-# 1 = annotate only PASS calls; 0 = annotate the full filtered VCF (documented default)
-ANNOTATE_PASS_ONLY="${ANNOTATE_PASS_ONLY:-0}"
 
 # Environment modules to load (edit to match `module avail` on PARAM Shakti)
 MODULES=(fastqc fastp bwa samtools bcftools picard bedtools java python)
@@ -179,6 +182,7 @@ if [[ ! -s $REF ]]; then
   wget -q -O "$REF.gz" "$REF_FASTA_URL" && gunzip -f "$REF.gz"
 fi
 if [[ ! -s $GFF ]]; then
+  [[ -n $REF_GFF_URL ]] || { echo "ERROR: no gene annotation. Set REF_GFF_URL or place $GFF manually." >&2; exit 1; }
   log "Downloading reference annotation"
   wget -q -O "$GFF.gz" "$REF_GFF_URL" && gunzip -f "$GFF.gz"
 fi
@@ -228,25 +232,18 @@ fi
 
 # ----------------------------- 9. VARIANT FILTERING --------------------------
 FILT="$VAR/${SAMPLE}.filtered.vcf.gz"
-PASS="$VAR/${SAMPLE}.filtered.pass.vcf.gz"
 if [[ ! -s $FILT ]]; then
-  log "bcftools filter: flag QUAL<$MIN_QUAL or DP<$MIN_DP as LOWQUAL"
-  # NOTE: -s only FLAGS sites in the FILTER column. They stay in the file.
-  bcftools filter -s LOWQUAL -e "%QUAL<${MIN_QUAL} || DP<${MIN_DP}" \
-    "$RAWVCF" -Oz -o "$FILT"
+  EXPR="QUAL>${MIN_QUAL} && INFO/DP>=${MIN_DP} && INFO/MQ>=${MIN_MQ}"
+  log "bcftools filter: keep sites where $EXPR"
+  # -i keeps matching sites; all other sites are removed from the output.
+  bcftools filter -i "$EXPR" "$RAWVCF" -Oz -o "$FILT"
   tabix -f -p vcf "$FILT"
 fi
-if [[ ! -s $PASS ]]; then
-  bcftools view -f PASS "$FILT" -Oz -o "$PASS"
-  tabix -f -p vcf "$PASS"
-fi
-echo "Records in filtered VCF (all, incl. LOWQUAL-flagged): $(bcftools view -H "$FILT" | wc -l)"
-echo "Records with FILTER = PASS:                          $(bcftools view -H "$PASS" | wc -l)"
+echo "Records in filtered VCF: $(bcftools view -H "$FILT" | wc -l)"
 
 # --------------------------- 10. VARIANT STATISTICS --------------------------
 log "bcftools stats and plots"
 bcftools stats "$FILT" > "$STAT/${SAMPLE}.filtered.bcftools.stats"
-bcftools stats "$PASS" > "$STAT/${SAMPLE}.pass.bcftools.stats"
 grep '^TSTV' "$STAT/${SAMPLE}.filtered.bcftools.stats" > "$STAT/TsTv.tsv" || true
 if have plot-vcfstats; then
   plot-vcfstats -p "$FIG/vcfstats" "$STAT/${SAMPLE}.filtered.bcftools.stats" \
@@ -281,7 +278,7 @@ if [[ ! -s $SNPEFF_DIR/data/$SNPEFF_DB/snpEffectPredictor.bin ]]; then
 fi
 echo "SnpEff: $(java -jar "$SNPEFF_DIR/snpEff.jar" -version 2>&1 | tail -n1)" >> "$LOGS/software_versions.txt"
 
-ANN_IN="$FILT"; [[ $ANNOTATE_PASS_ONLY == 1 ]] && ANN_IN="$PASS"
+ANN_IN="$FILT"
 ANN="$SNPC/${SAMPLE}.filtered.ann.vcf"
 TSV="$SNPC/${SAMPLE}.filtered.annotation.tsv"
 log "SnpEff annotation of $(basename "$ANN_IN")"
@@ -338,8 +335,7 @@ summarise_vcf() {   # $1 = label, $2 = VCF
   grep '^COV' "$STAT/${SAMPLE}.stats.txt" | awk -v l="$L" \
     '{c=$4; a=$3; t1+=c; if(a>=5)t5+=c; if(a>=10)t10+=c}
      END{printf "Breadth >=1x: %.2f%%  >=5x: %.2f%%  >=10x: %.2f%%\n",100*t1/l,100*t5/l,100*t10/l}'
-  summarise_vcf "ALL FILTERED CALLS (incl. LOWQUAL-flagged)" "$FILT"
-  summarise_vcf "PASS CALLS ONLY"                           "$PASS"
+  summarise_vcf "FILTERED CALLS" "$FILT"
   echo; echo "===== SnpEff IMPACT CLASSES (all ANN entries of the annotated VCF) ====="
   bcftools query -f '%INFO/ANN\n' "$ANN" | tr ',' '\n' \
     | awk -F'|' 'NF>2{c[$3]++; t++} END{for(k in c) printf "%s\t%d\t%.2f%%\n",k,c[k],100*c[k]/t; printf "TOTAL\t%d\n",t}' \
@@ -347,7 +343,7 @@ summarise_vcf() {   # $1 = label, $2 = VCF
 } > "$SUMMARY"
 
 log "Done. Key outputs:"
-echo "  $FILT  and  $PASS"
+echo "  $FILT"
 echo "  $ANN"
 echo "  $SUMMARY   (numbers for the manuscript)"
 echo "  $LOGS/software_versions.txt"
